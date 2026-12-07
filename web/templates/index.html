@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Multi-Agent Knowledge System — Оркестрация и Бенчмарк</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <header class="topbar">
+        <div class="topbar-brand">
+            <span class="stage-badge">MKMS</span>
+            <h1>Multi-Agent Knowledge Orchestrator</h1>
+            <nav class="tab-nav" role="tablist" aria-label="Разделы приложения">
+                <button type="button" class="tab-btn active" id="tabBtnSingle" data-tab="single" role="tab" aria-selected="true">
+                    Одиночный запуск
+                </button>
+                <button type="button" class="tab-btn" id="tabBtnBenchmark" data-tab="benchmark" role="tab" aria-selected="false">
+                    Бенчмарк
+                </button>
+            </nav>
+        </div>
+        <div class="topbar-right">
+            <span class="kb-pill" id="kbStatusPill" title="Индекс локальной базы знаний BM25">
+                БЗ: загрузка...
+            </span>
+            <button type="button" id="btnReloadKb" class="btn btn-outline btn-sm">
+                ↻ Обновить БЗ
+            </button>
+            <div class="server-pill" id="serverStatusPill">
+                <span class="status-dot stopped" id="statusDot"></span>
+                <span id="statusText">Stopped</span>
+                <span class="status-meta" id="statusMeta">Port: 8080</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="container">
+        <!-- =============================================================== -->
+        <!-- ВКЛАДКА 1: ОДИНОЧНЫЙ ЗАПУСК                                     -->
+        <!-- =============================================================== -->
+        <div id="tabPanelSingle" class="tab-panel">
+            <section class="top-controls-grid">
+                <!-- Карточка 1: Управление бэкендом инференса -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>1. Контур инференса (Ускоритель NVIDIA / Cloud API)</h2>
+                        <button type="button" id="btnRefreshModels" class="btn btn-outline btn-sm">
+                            ↻ Модели
+                        </button>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="backendSelect">Активный бэкенд</label>
+                            <select id="backendSelect">
+                                <option value="local" selected>Локальный (llama-server.exe / ускоритель NVIDIA)</option>
+                                <option value="google">Google AI Studio API (OpenAI-compatible)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="ctxSizeInput">Контекст (-c)</label>
+                            <input type="number" id="ctxSizeInput" value="16384" min="2048" max="131072" step="1024">
+                        </div>
+                    </div>
+
+                    <!-- Локальные настройки -->
+                    <div id="localControlsPanel" class="subpanel">
+                        <div class="form-group">
+                            <label for="baseModelSelect">Базовая модель (.gguf)</label>
+                            <select id="baseModelSelect">
+                                <option value="">-- Сканирование models/ --</option>
+                            </select>
+                        </div>
+
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="draftModelSelect">Draft / MTP модель</label>
+                                <select id="draftModelSelect">
+                                    <option value="">Отключено</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="mmprojModelSelect">MMProj проектор</label>
+                                <select id="mmprojModelSelect">
+                                    <option value="">Отключено</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="button-row">
+                            <button type="button" id="btnStartServer" class="btn btn-success">
+                                ▶ Запустить llama-server
+                            </button>
+                            <button type="button" id="btnStopServer" class="btn btn-danger" disabled>
+                                ■ Остановить
+                            </button>
+                        </div>
+
+                        <div class="fallback-section">
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="useFallbackCheckbox">
+                                <span>Авто-фоллбэк на Google API при сбое локального сервера</span>
+                            </label>
+                            <div id="fallbackConfigPanel" class="hidden">
+                                <div class="form-row">
+                                    <div class="form-group">
+                                        <label for="fallbackApiKey">Google API Key</label>
+                                        <input type="password" id="fallbackApiKey" placeholder="Из .env или введите ключ">
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="fallbackModelSelect">Резервная модель</label>
+                                        <select id="fallbackModelSelect">
+                                            <option value="gemma-4-31b-it" selected>gemma-4-31b-it</option>
+                                            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <details class="log-spoiler">
+                            <summary>Лог процесса llama-server.exe (до 1000 строк)</summary>
+                            <pre id="serverLogPreview">Сервер остановлен.</pre>
+                        </details>
+                    </div>
+
+                    <!-- Облачные настройки -->
+                    <div id="apiControlsPanel" class="subpanel hidden">
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="directApiKey">Ключ Google AI Studio</label>
+                                <input type="password" id="directApiKey" placeholder="AIzaSy... (или из .env)">
+                            </div>
+                            <div class="form-group">
+                                <label for="directApiModelSelect">Облачная модель</label>
+                                <select id="directApiModelSelect">
+                                    <option value="gemma-4-31b-it" selected>gemma-4-31b-it</option>
+                                    <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Карточка 2: Панель управления пайплайном и задача -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>2. Управление пайплайном и постановка задачи</h2>
+                        <span id="activeRunBadge" class="status-tag">Готов к запуску</span>
+                    </div>
+
+                    <div class="mode-selector" role="radiogroup" aria-label="Режим работы">
+                        <label class="mode-option active" id="modeMultiLabel">
+                            <input type="radio" name="pipelineMode" value="multi_agent" checked>
+                            <div>
+                                <div class="mode-title">Мультиагентный пайплайн (4 роли + цикл)</div>
+                                <div class="mode-desc">Исследователь → Куратор → Редактор ↔ Критик</div>
+                            </div>
+                        </label>
+                        <label class="mode-option" id="modeSingleLabel">
+                            <input type="radio" name="pipelineMode" value="single_agent">
+                            <div>
+                                <div class="mode-title">Один агент (Single-Agent Baseline)</div>
+                                <div class="mode-desc">Прямой поиск BM25 + ответ + финальная оценка Критика</div>
+                            </div>
+                        </label>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group" id="maxIterGroup">
+                            <label for="maxIterationsInput">
+                                Максимум итераций правок (max_iterations: <strong id="maxIterVal">2</strong>)
+                            </label>
+                            <input type="range" id="maxIterationsInput" min="0" max="5" step="1" value="2">
+                        </div>
+                        <div class="form-group" id="memoryModeGroup">
+                            <label for="memoryModeSelect">Режим памяти агентов</label>
+                            <select id="memoryModeSelect">
+                                <option value="curated" selected>Сжатая общая (curated)</option>
+                                <option value="raw">Сырой контекст (raw)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div id="singleZeroIterNotice" class="info-callout hidden">
+                        Режим 0 итераций: Критик запускается однократно в финале только для выставления оценки без возврата на доработку.
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="temperatureInput">Temperature</label>
+                            <input type="number" id="temperatureInput" value="0.2" min="0.0" max="1.5" step="0.1">
+                        </div>
+                        <div class="form-group">
+                            <label for="maxTokensInput">Max Tokens (на шаг)</label>
+                            <input type="number" id="maxTokensInput" value="2048" min="256" max="8192" step="256">
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="taskInput">Исследовательская задача / вопрос к базе знаний</label>
+                        <textarea id="taskInput" rows="3"></textarea>
+                    </div>
+
+                    <div class="button-row">
+                        <button type="button" id="btnRunPipeline" class="btn btn-primary">
+                            ▶ Выполнить задачу
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Живая рабочая область пайплайна (4 карточки ролей агентов) -->
+            <section class="pipeline-section">
+                <div class="section-title-bar">
+                    <h2>3. Рабочая область пайплайна (Live Agent Flow)</h2>
+                    <span id="systemNoticeBanner" class="system-banner hidden"></span>
+                </div>
+
+                <div class="agents-grid">
+                    <article class="agent-card" id="card-researcher">
+                        <div class="agent-card-header">
+                            <div class="agent-title">
+                                <span class="step-num">1</span>
+                                <h3>Исследователь</h3>
+                            </div>
+                            <div class="agent-badges">
+                                <span class="state-badge waiting" id="state-researcher">Ожидание</span>
+                            </div>
+                        </div>
+                        <div class="agent-role-hint">Генерация поисковых запросов и выборка чанков BM25</div>
+                        <div class="agent-stream-box" id="stream-researcher"></div>
+                        <div class="agent-footer" id="footer-researcher">—</div>
+                    </article>
+
+                    <article class="agent-card" id="card-curator">
+                        <div class="agent-card-header">
+                            <div class="agent-title">
+                                <span class="step-num">2</span>
+                                <h3>Куратор</h3>
+                            </div>
+                            <div class="agent-badges">
+                                <span class="state-badge waiting" id="state-curator">Ожидание</span>
+                            </div>
+                        </div>
+                        <div class="agent-role-hint">Фильтрация шума и нумерованный реестр фактов из БЗ</div>
+                        <div class="agent-stream-box" id="stream-curator"></div>
+                        <div class="agent-footer" id="footer-curator">—</div>
+                    </article>
+
+                    <article class="agent-card" id="card-editor">
+                        <div class="agent-card-header">
+                            <div class="agent-title">
+                                <span class="step-num">3</span>
+                                <h3>Редактор</h3>
+                            </div>
+                            <div class="agent-badges">
+                                <span class="iter-badge" id="iter-editor">Итерация: —</span>
+                                <span class="state-badge waiting" id="state-editor">Ожидание</span>
+                            </div>
+                        </div>
+                        <div class="agent-role-hint">Синтез ответа и точечное внесение правок по рецензии</div>
+                        <div class="agent-stream-box" id="stream-editor"></div>
+                        <div class="agent-footer" id="footer-editor">—</div>
+                    </article>
+
+                    <article class="agent-card" id="card-critic">
+                        <div class="agent-card-header">
+                            <div class="agent-title">
+                                <span class="step-num">4</span>
+                                <h3>Критик</h3>
+                            </div>
+                            <div class="agent-badges">
+                                <span class="iter-badge" id="iter-critic">Итерация: —</span>
+                                <span class="state-badge waiting" id="state-critic">Ожидание</span>
+                            </div>
+                        </div>
+                        <div class="agent-role-hint">Проверка фактов и JSON-вердикт (CriticVerdict)</div>
+                        <div id="verdictBox" class="verdict-box hidden"></div>
+                        <div class="agent-stream-box" id="stream-critic"></div>
+                        <div class="agent-footer" id="footer-critic">—</div>
+                    </article>
+                </div>
+            </section>
+
+            <!-- Итоговая панель метрик, финального ответа и таблицы сравнения -->
+            <section class="results-grid">
+                <div class="card">
+                    <div class="card-header">
+                        <h2>4. Финальный утвержденный ответ</h2>
+                        <button type="button" id="btnCopyAnswer" class="btn btn-outline btn-sm">
+                            Копировать ответ
+                        </button>
+                    </div>
+                    <div id="finalAnswerBox" class="final-answer-box">Здесь появится итоговый ответ после завершения пайплайна...</div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h2>5. Телеметрия и сравнение режимов (Multi-Agent vs Baseline)</h2>
+                    </div>
+
+                    <div class="metrics-summary-grid">
+                        <div class="metric-tile">
+                            <span class="metric-label">Total Latency</span>
+                            <span class="metric-val" id="mLatency">— s</span>
+                        </div>
+                        <div class="metric-tile">
+                            <span class="metric-label">Вызовы LLM</span>
+                            <span class="metric-val" id="mLlmCalls">—</span>
+                        </div>
+                        <div class="metric-tile">
+                            <span class="metric-label">Общие токены (In/Out)</span>
+                            <span class="metric-val" id="mTokens">—</span>
+                        </div>
+                        <div class="metric-tile">
+                            <span class="metric-label">Правки Критика</span>
+                            <span class="metric-val" id="mRevisions">—</span>
+                        </div>
+                    </div>
+
+                    <div class="comparison-table-wrap">
+                        <table class="comparison-table">
+                            <thead>
+                                <tr>
+                                    <th>Режим</th>
+                                    <th>Бэкенд</th>
+                                    <th>Время (с)</th>
+                                    <th>Вызовы LLM</th>
+                                    <th>Токены</th>
+                                    <th>Правки</th>
+                                    <th>Оценка</th>
+                                </tr>
+                            </thead>
+                            <tbody id="benchmarkHistoryBody">
+                                <tr>
+                                    <td colspan="7" class="empty-row">Запустите задачу в обоих режимах для наглядного сравнения метрик</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- =============================================================== -->
+        <!-- ВКЛАДКА 2: БЕНЧМАРК                                             -->
+        <!-- =============================================================== -->
+        <div id="tabPanelBenchmark" class="tab-panel hidden">
+            <section class="bench-top-grid">
+                <!-- Блок 1: Выбор тестовых задач -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>1. Выбор тестовых задач (benchmark_tasks.json)</h2>
+                        <span id="benchSelectedTasksCount" class="status-tag">0 выбрано</span>
+                    </div>
+
+                    <div class="toolbar-row">
+                        <button type="button" id="btnBenchSelectAll" class="btn btn-outline btn-sm">
+                            Выбрать все
+                        </button>
+                        <button type="button" id="btnBenchClearAll" class="btn btn-outline btn-sm">
+                            Снять все
+                        </button>
+                        <button type="button" id="btnBenchReloadKbTasks" class="btn btn-outline btn-sm">
+                            ↻ Обновить БЗ и список задач
+                        </button>
+                    </div>
+
+                    <div id="benchTasksList" class="bench-tasks-list">
+                        <div class="empty-hint">Загрузка списка тестовых задач...</div>
+                    </div>
+                </div>
+
+                <!-- Блок 3: Параметры оценки, защиты от лимитов и экспорта -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>3. Оценка качества, защита от лимитов и экспорт</h2>
+                    </div>
+
+                    <div class="subpanel">
+                        <div class="form-group">
+                            <label for="benchEvalMode">Режим оценки ответов</label>
+                            <select id="benchEvalMode">
+                                <option value="hybrid" selected>Гибридный (Fact Recall + Judge)</option>
+                                <option value="fact_recall">Только Fact Recall</option>
+                                <option value="llm_judge">Только LLM-as-a-Judge</option>
+                            </select>
+                        </div>
+
+                        <div id="benchJudgeConfigRow" class="form-row">
+                            <div class="form-group">
+                                <label for="benchJudgeBackend">Бэкенд LLM-судьи</label>
+                                <select id="benchJudgeBackend">
+                                    <option value="google" selected>Google AI Studio API</option>
+                                    <option value="local">Локальный (ускоритель NVIDIA)</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="benchJudgeModel">Модель-судья</label>
+                                <select id="benchJudgeModel">
+                                    <option value="gemma-4-31b-it" selected>gemma-4-31b-it</option>
+                                    <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="benchApiKey">Google AI Studio API Key (для облачных профилей и судьи)</label>
+                            <input type="password" id="benchApiKey" placeholder="Оставьте пустым для ключа из .env или вкладки «Одиночный запуск»" autocomplete="off">
+                        </div>
+                    </div>
+
+                    <div class="subpanel">
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="benchDelaySec">Пауза между запусками (delay_sec)</label>
+                                <input type="number" id="benchDelaySec" value="1.0" min="0" max="120" step="0.5">
+                            </div>
+                            <div class="form-group">
+                                <label for="benchMaxRetries">Макс. повторов при 429 (max_retries)</label>
+                                <input type="number" id="benchMaxRetries" value="3" min="0" max="10" step="1">
+                            </div>
+                            <div class="form-group">
+                                <label for="benchBackoffSec">Базовый backoff (сек)</label>
+                                <input type="number" id="benchBackoffSec" value="2.0" min="0.5" max="60" step="0.5">
+                            </div>
+                        </div>
+
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="benchSaveFullTraces" checked>
+                            <span>Сохранять полные тексты ответов и трассировку правок Критика</span>
+                        </label>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Блок 2: Конструктор конфигураций сравнения -->
+            <section class="card">
+                <div class="card-header">
+                    <h2>2. Конструктор конфигураций сравнения (Профили прогона)</h2>
+                    <button type="button" id="btnAddBenchProfile" class="btn btn-outline btn-sm">
+                        + Добавить конфигурацию
+                    </button>
+                </div>
+
+                <div id="benchProfilesContainer" class="profiles-list"></div>
+            </section>
+
+            <!-- Блок 4: Управление запуском и сводная таблица результатов -->
+            <section class="card">
+                <div class="card-header">
+                    <h2>4. Выполнение бенчмарка и сводная таблица результатов</h2>
+                    <span id="benchStatusBadge" class="status-tag">Ожидание запуска</span>
+                </div>
+
+                <div class="bench-actions-bar">
+                    <button type="button" id="btnStartBenchmark" class="btn btn-primary">
+                        ▶ Запустить бенчмарк
+                    </button>
+                    <button type="button" id="btnStopBenchmark" class="btn btn-danger" disabled>
+                        ■ Остановить (после текущей задачи)
+                    </button>
+                </div>
+
+                <div class="progress-wrapper">
+                    <div class="progress-header">
+                        <span id="benchProgressLabel">Выполнено 0 из 0 прогонов</span>
+                        <span id="benchProgressPercent" class="mono-bold">0%</span>
+                    </div>
+                    <div class="progress-track">
+                        <div id="benchProgressBar" class="progress-fill" style="width: 0%;"></div>
+                    </div>
+                    <div id="benchActiveDetail" class="progress-detail">Готов к запуску серии экспериментов.</div>
+                </div>
+
+                <div id="benchSavedFilesBanner" class="saved-files-banner hidden"></div>
+
+                <div class="bench-output-grid">
+                    <div class="bench-log-panel">
+                        <div class="subpanel-label">Журнал событий бенчмарка (SSE)</div>
+                        <div id="benchEventLog" class="bench-event-log"></div>
+                    </div>
+
+                    <div class="bench-table-panel">
+                        <div class="subpanel-label">Сводная таблица сравнения профилей</div>
+                        <div class="comparison-table-wrap">
+                            <table class="comparison-table">
+                                <thead>
+                                    <tr>
+                                        <th>Профиль</th>
+                                        <th>Успешно / Всего</th>
+                                        <th>Avg Latency (с)</th>
+                                        <th>Total LLM Calls</th>
+                                        <th>Total Tokens</th>
+                                        <th>Avg Revisions</th>
+                                        <th>Fact Recall (%)</th>
+                                        <th>Avg Critic Score</th>
+                                        <th>Avg Judge Score</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="benchSummaryTableBody">
+                                    <tr>
+                                        <td colspan="9" class="empty-row">Запустите бенчмарк для формирования сводной таблицы метрик</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>
